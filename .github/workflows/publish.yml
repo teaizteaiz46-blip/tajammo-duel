@@ -1,0 +1,75 @@
+# ينشر فرع duel من ريبو tajammo-game على GitHub Pages مال هذا الريبو.
+# كل ربع ساعة يفحص: إذا الفرع تغيّر (أو انطلب نشر يدوي بـ force) يبنيه
+# بـ build.js وينشر مجلد www. version.txt بالموقع = الـcommit المنشور.
+name: نشر نسخة المبارزة
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'انشر حتى لو ما تغيّر شي'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: teaizteaiz46-blip/tajammo-game
+  SOURCE_BRANCH: duel
+  SITE_URL: https://teaizteaiz46-blip.github.io/tajammo-duel/
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.cmp.outputs.changed }}
+      sha: ${{ steps.cmp.outputs.sha }}
+    steps:
+      - id: cmp
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          sha=$(git ls-remote "https://github.com/${SOURCE_REPO}.git" "refs/heads/${SOURCE_BRANCH}" | cut -f1)
+          if [ -z "$sha" ]; then echo "::error::الفرع ${SOURCE_BRANCH} مو موجود"; exit 1; fi
+          live=$(curl -fsS --max-time 20 "${SITE_URL}version.txt?run=${GITHUB_RUN_ID}" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$live" ] && [ "$FORCE" != "true" ]; then
+            echo "ما تغيّر شي (${sha:0:7})"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ننشر: ${live:0:7} ← ${sha:0:7}"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.check.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node build.js
+      - run: echo "${{ needs.check.outputs.sha }}" > www/version.txt
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+      - id: deployment
+        uses: actions/deploy-pages@v4
