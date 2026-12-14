@@ -67,6 +67,14 @@ jobs:
           node-version: 20
       - run: node build.js
       - run: echo "${{ needs.check.outputs.sha }}" > www/version.txt
+      # رقم النسخة بروابط الملفات، حتى المتصفح ما يكمّل على ملفات قديمة
+      # محفوظة عنده (GitHub Pages يخليه يحفظها ١٠ دقايق) بعد كل نشر
+      - run: |
+          v="${SHA:0:7}"
+          sed -i -E "s#(src=\"js/[^\"?]+\.js)\"#\1?v=${v}\"#g; s#(href=\"styles\.css)\"#\1?v=${v}\"#g" www/index.html
+          grep -c "?v=${v}" www/index.html
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
